@@ -27,3 +27,28 @@
     - condition: template
       value_template: "{{ states('image.DEIN_TUERSPION_letztes_bewegungsbild') not in [vorher, 'unavailable', 'unknown'] }}"
     - action: script.tuerspion_wer_ist_da
+
+# Ohne Klingeln unten (Haustür offen, Heimkommen): jedes neue Bewegungsbild prüfen.
+# - Typ des Alarms ist kein PIR-Alarm (z. B. jemand drückt oben am Türspion): wie Klingeln melden.
+# - sonst nur bekannte Personen (ohne dich selbst) per Handy melden, keine Ansage.
+- id: tuerspion_bewegung_ohne_klingeln
+  alias: 'Türspion: Bewegung ohne Klingeln'
+  mode: single
+  max_exceeded: silent
+  triggers:
+    - trigger: state
+      entity_id: image.DEIN_TUERSPION_letztes_bewegungsbild
+      not_from: [unavailable, unknown]
+      not_to: [unavailable, unknown]
+  conditions:
+    # läuft schon die Klingel-Automation, übernimmt die das Bild
+    - condition: template
+      value_template: "{{ state_attr('automation.tuerspion_wer_ist_da_nach_klingeln', 'current') | int(0) == 0 }}"
+  actions:
+    - variables:
+        typ: "{{ states('sensor.DEIN_TUERSPION_typ_name_des_letzten_alarms') | lower }}"
+        oben_geklingelt: "{{ typ not in ['unknown', 'unavailable', ''] and 'pir' not in typ and 'motion' not in typ and 'beweg' not in typ }}"
+    - action: script.tuerspion_wer_ist_da
+      data:
+        ansage: "{{ oben_geklingelt }}"
+        nur_bekannte: "{{ not oben_geklingelt }}"

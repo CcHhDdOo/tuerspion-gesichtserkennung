@@ -11,6 +11,11 @@ tuerspion_wer_ist_da:
       name: Ansage auf den Echos
       default: true
       selector: {boolean: {}}
+    nur_bekannte:
+      name: Nur bekannte Personen melden
+      description: Bei Bewegung ohne Klingeln – Unbekannte (Nachbarn) und du selbst selbst werden nicht gemeldet.
+      default: false
+      selector: {boolean: {}}
   sequence:
     - variables:
         quelle: image.DEIN_TUERSPION_letztes_bewegungsbild
@@ -24,10 +29,15 @@ tuerspion_wer_ist_da:
       continue_on_error: true
     - variables:
         e: "{{ antwort.content if antwort is defined and antwort.status == 200 else {'text': 'Erkennung nicht erreichbar', 'gesichter': 0, 'bekannte': []} }}"
+        andere: "{{ (e.bekannte | default([])) | reject('eq', 'DEIN NAME') | list }}"
         satz: >-
-          {% if e.gesichter == 0 %}Jemand ist vor der Tür, aber ich sehe kein Gesicht.
+          {% if nur_bekannte | default(false) %}{{ andere | map('regex_replace', ' .*$', '') | join(' und ') }} {{ 'ist' if andere | count == 1 else 'sind' }} an der Tür.
+          {% elif e.gesichter == 0 %}Jemand ist vor der Tür, aber ich sehe kein Gesicht.
           {% elif e.bekannte | count > 0 %}{{ e.text }} {{ 'steht' if e.gesichter == 1 else 'stehen' }} vor der Tür.
           {% else %}Eine unbekannte Person steht vor der Tür.{% endif %}
+    - if: "{{ nur_bekannte | default(false) and andere | count == 0 }}"
+      then:
+        - stop: Niemand Bekanntes (außer du selbst) erkannt
     - action: notify.mobile_app_DEIN_HANDY
       data:
         title: Türspion
@@ -37,7 +47,7 @@ tuerspion_wer_ist_da:
           tag: tuerspion
           clickAction: /dashboard-zuhause/tuerklingel
       continue_on_error: true
-    - if: "{{ ansage and 7 <= now().hour < 22 }}"
+    - if: "{{ ansage and not (nur_bekannte | default(false)) and 7 <= now().hour < 22 }}"
       then:
         - action: tts.speak
           target:
