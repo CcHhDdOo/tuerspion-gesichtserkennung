@@ -49,7 +49,13 @@ Klingel (z. B. ESP32)  →  HA-Automation  →  wartet auf neues Bild des Türsp
    **Selbstlernen:** Sehr sichere Treffer (`LERN_SCHWELLE` 0.50, Vorsprung zum Zweitbesten `LERN_ABSTAND` 0.08)
    werden als `tuer_*.jpg` in der Galerie abgelegt (höchstens `LERN_MAX` 30 je Person). So passt sich die
    Erkennung an Licht und Blickwinkel des Türspions an.
-3. **Home Assistant:** Dateien aus `homeassistant/` übernehmen, Platzhalter ersetzen,
+3. **Kreislauf mit Immich (optional):** `immich/immich_abgleich.py` legt neue Türspion-Bilder mit
+   Gesicht (mit Aufnahmezeit in EXIF) in einen Ordner, den Immich als externe Bibliothek einliest.
+   In Immich benennt man dort unbekannte Gesichter (z. B. „Postbote“); beim nächsten Lauf wird die
+   Galerie aus Immich neu gebaut, und die Person wird an der Tür erkannt. Einstellungen per
+   Umgebungsvariable (`GESICHTER_HOST`, `GESICHTER_URL`, `NAS_FREIGABE`, SMB-Zugang in `~/.smbcredentials`),
+   Zeitplan in `immich/systemd/`.
+4. **Home Assistant:** Dateien aus `homeassistant/` übernehmen, Platzhalter ersetzen,
    Konfiguration prüfen und HA neu starten.
 
 ## Grenzen

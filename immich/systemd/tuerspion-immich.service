@@ -1,0 +1,7 @@
+[Unit]
+Description=Türspion: Bilder nach Immich, Gesichter-Galerie aus Immich erneuern
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/tuerspion-gesichtserkennung/immich/immich_abgleich.py

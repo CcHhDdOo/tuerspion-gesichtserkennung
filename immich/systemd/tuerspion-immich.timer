@@ -1,0 +1,10 @@
+[Unit]
+Description=Türspion-Immich-Abgleich täglich (Bilder vor dem Immich-Scan um ca. 0 Uhr, Galerie danach)
+
+[Timer]
+OnCalendar=*-*-* 23:20
+OnCalendar=*-*-* 06:40
+Persistent=true
+
+[Install]
+WantedBy=timers.target
