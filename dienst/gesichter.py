@@ -3,6 +3,7 @@
 GET  /gesund                      -> ok
 POST /erkennen  {"url": "..."}    -> {"gesichter": n, "personen": [{"name", "wert"}], "text": "..."}
 POST /neu_lernen                  -> Galerie neu einlesen
+POST /lernen?name=Vor_Nach (Bild) -> größtes Gesicht als Lernbild dieser Person ablegen
 Galerie: /daten/galerie/<Name_mit_Unterstrich>/*.jpg
 Jedes Bild wird mit Ergebnis in /daten/verlauf/ abgelegt (die letzten 200), zum Nachlernen.
 """
@@ -12,7 +13,11 @@ import cv2, numpy as np
 
 GALERIE = '/daten/galerie'
 VERLAUF = '/daten/verlauf'
-SCHWELLE = float(os.environ.get('SCHWELLE', '0.40'))   # SFace-Kosinus; 0.363 ist der Wert aus dem Modell-Paper
+SCHWELLE = float(os.environ.get('SCHWELLE', '0.40'))
+# Selbstlernen: sehr sichere Treffer am Türspion als Lernbild ablegen (tuer_*.jpg, höchstens LERN_MAX je Person)
+LERN_SCHWELLE = float(os.environ.get('LERN_SCHWELLE', '0.50'))
+LERN_ABSTAND = float(os.environ.get('LERN_ABSTAND', '0.08'))
+LERN_MAX = int(os.environ.get('LERN_MAX', '30'))   # SFace-Kosinus; 0.363 ist der Wert aus dem Modell-Paper
 os.makedirs(VERLAUF, exist_ok=True)
 sperre = threading.Lock()
 # 0.6 statt 0.8: Türspion-Bilder sind oft dunkel, schräg und am Bildrand (getestet 17.12.)
@@ -67,22 +72,51 @@ def galerie_laden():
     print('Galerie:', {k: len(v) for k, v in neu.items()}, flush=True)
 
 
+def ausschnitt(bild, gesicht, rand=0.35):
+    x, y, w, h = [int(z) for z in gesicht[:4]]
+    H, W = bild.shape[:2]
+    return bild[max(0, int(y - rand * h)):min(H, int(y + h + rand * h)), max(0, int(x - rand * w)):min(W, int(x + w + rand * w))]
+
+
+def lernen(bild, gesicht, name, v):
+    """Gesicht als zusätzliches Lernbild ablegen (älteste Türspion-Bilder fallen bei LERN_MAX heraus)."""
+    ordner = os.path.join(GALERIE, name.replace(' ', '_'))
+    if not os.path.isdir(ordner):
+        return False
+    alt = sorted(glob.glob(os.path.join(ordner, 'tuer_*.jpg')))
+    for d in alt[:max(0, len(alt) - LERN_MAX + 1)]:
+        os.remove(d)
+    cv2.imwrite(os.path.join(ordner, 'tuer_' + time.strftime('%Y%m%d-%H%M%S') + '.jpg'), ausschnitt(bild, gesicht))
+    with sperre:
+        galerie[name] = np.vstack([galerie[name], v])
+    return True
+
+
 def erkennen(daten):
     bild = cv2.imdecode(np.frombuffer(daten, np.uint8), cv2.IMREAD_COLOR)
     if bild is None:
         return {'gesichter': 0, 'personen': [], 'text': 'Kein Bild', 'fehler': 'Bild nicht lesbar'}
     bild, g = gesichter_finden(bild)
     personen = []
+    hoehe, breite = bild.shape[:2]
     for gesicht in g:
         v = merkmal(bild, gesicht); v = v / np.linalg.norm(v)
-        bester, wert = 'Unbekannt', 0.0
+        werte = []
         with sperre:
             for name, m in galerie.items():
                 # Mittel der 3 besten Treffer: robuster als ein Einzeltreffer
-                s = float(np.mean(np.sort(m @ v)[-3:]))
-                if s > wert:
-                    bester, wert = name, s
-        personen.append({'name': bester if wert >= SCHWELLE else 'Unbekannt', 'wert': round(wert, 3), 'vermutung': bester})
+                werte.append((float(np.mean(np.sort(m @ v)[-3:])), name))
+        werte.sort(reverse=True)
+        wert, bester = werte[0] if werte else (0.0, 'Unbekannt')
+        zweiter = werte[1][0] if len(werte) > 1 else 0.0
+        x, y, gw, gh = [float(z) for z in gesicht[:4]]
+        p = {'name': bester if wert >= SCHWELLE else 'Unbekannt', 'wert': round(wert, 3), 'vermutung': bester,
+             'abstand': round(wert - zweiter, 3),
+             # relative Lage im Bild (0 = oben/links, 1 = unten/rechts) – für spätere Auswertung der Körpergröße
+             'kopf_oben': round(y / hoehe, 3), 'mitte_x': round((x + gw / 2) / breite, 3), 'groesse': round(gh / hoehe, 3)}
+        if wert >= LERN_SCHWELLE and p['abstand'] >= LERN_ABSTAND:
+            p['gelernt'] = lernen(bild, gesicht, bester, v)
+        personen.append(p)
     bekannte = sorted({p['name'] for p in personen if p['name'] != 'Unbekannt'})
     fremde = sum(1 for p in personen if p['name'] == 'Unbekannt')
     if not personen:
@@ -119,6 +153,17 @@ class Handler(BaseHTTPRequestHandler):
             koerper = self.rfile.read(laenge) if laenge else b''
             if self.path == '/neu_lernen':
                 galerie_laden(); return self.antwort(200, {'ok': True})
+            if self.path.startswith('/lernen'):
+                # POST /lernen?name=Vorname_Nachname  (Bild roh): größtes Gesicht als Lernbild dieser Person
+                from urllib.parse import urlparse, parse_qs
+                name = parse_qs(urlparse(self.path).query).get('name', [''])[0].replace('_', ' ')
+                bild = cv2.imdecode(np.frombuffer(koerper, np.uint8), cv2.IMREAD_COLOR)
+                bild, g = gesichter_finden(bild)
+                if not g or name not in galerie:
+                    return self.antwort(400, {'ok': False, 'fehler': 'kein Gesicht oder unbekannter Name'})
+                gesicht = max(g, key=lambda x: x[2] * x[3])
+                v = merkmal(bild, gesicht)
+                return self.antwort(200, {'ok': lernen(bild, gesicht, name, v / np.linalg.norm(v))})
             if self.path == '/erkennen':
                 if self.headers.get('Content-Type', '').startswith('application/json'):
                     url = json.loads(koerper)['url']

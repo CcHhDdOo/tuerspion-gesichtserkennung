@@ -21,7 +21,7 @@ Klingel (z. B. ESP32)  →  HA-Automation  →  wartet auf neues Bild des Türsp
 
 | Ordner | Inhalt |
 |---|---|
-| `dienst/` | Erkennungsdienst (Docker): `GET /gesund`, `POST /erkennen` (Bild roh oder JSON `{"url": …}`), `POST /neu_lernen` |
+| `dienst/` | Erkennungsdienst (Docker): `GET /gesund`, `POST /erkennen` (Bild roh oder JSON `{"url": …}`), `POST /lernen?name=Vor_Nach` (Bild einer Person nachlernen), `POST /neu_lernen` |
 | `immich/` | SQL-Abfrage und Skript, die je Person bis zu 20 Gesichtsausschnitte aus Immich erzeugen |
 | `homeassistant/` | Skript, Automation und REST-Befehl als Vorlage (Platzhalter in GROSSBUCHSTABEN ersetzen) |
 
@@ -45,7 +45,10 @@ Klingel (z. B. ESP32)  →  HA-Automation  →  wartet auf neues Bild des Türsp
        restart: unless-stopped
    ```
    Schwellen per Umgebungsvariable: `SCHWELLE` (Erkennung, Standard 0.40) und `SUCHSCHWELLE` (Gesichtssuche, Standard 0.6). Dunkle Bilder werden automatisch aufgehellt (CLAHE).
-   Jedes geprüfte Bild landet mit Ergebnis in `daten/verlauf/` (die letzten 200).
+   Jedes geprüfte Bild landet mit Ergebnis in `daten/verlauf/` (die letzten 200), samt Lage des Kopfs im Bild.
+   **Selbstlernen:** Sehr sichere Treffer (`LERN_SCHWELLE` 0.50, Vorsprung zum Zweitbesten `LERN_ABSTAND` 0.08)
+   werden als `tuer_*.jpg` in der Galerie abgelegt (höchstens `LERN_MAX` 30 je Person). So passt sich die
+   Erkennung an Licht und Blickwinkel des Türspions an.
 3. **Home Assistant:** Dateien aus `homeassistant/` übernehmen, Platzhalter ersetzen,
    Konfiguration prüfen und HA neu starten.
 
