@@ -44,7 +44,7 @@ Klingel (z. B. ESP32)  →  HA-Automation  →  wartet auf neues Bild des Türsp
        mem_limit: 600m
        restart: unless-stopped
    ```
-   Die Schwelle lässt sich mit der Umgebungsvariable `SCHWELLE` (Standard 0.40) einstellen.
+   Schwellen per Umgebungsvariable: `SCHWELLE` (Erkennung, Standard 0.40) und `SUCHSCHWELLE` (Gesichtssuche, Standard 0.6). Dunkle Bilder werden automatisch aufgehellt (CLAHE).
    Jedes geprüfte Bild landet mit Ergebnis in `daten/verlauf/` (die letzten 200).
 3. **Home Assistant:** Dateien aus `homeassistant/` übernehmen, Platzhalter ersetzen,
    Konfiguration prüfen und HA neu starten.

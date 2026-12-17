@@ -15,12 +15,23 @@ VERLAUF = '/daten/verlauf'
 SCHWELLE = float(os.environ.get('SCHWELLE', '0.40'))   # SFace-Kosinus; 0.363 ist der Wert aus dem Modell-Paper
 os.makedirs(VERLAUF, exist_ok=True)
 sperre = threading.Lock()
-detektor = cv2.FaceDetectorYN.create('/modelle/yunet.onnx', '', (320, 320), 0.8)
+# 0.6 statt 0.8: Türspion-Bilder sind oft dunkel, schräg und am Bildrand (getestet 17.12.)
+detektor = cv2.FaceDetectorYN.create('/modelle/yunet.onnx', '', (320, 320), float(os.environ.get('SUCHSCHWELLE', '0.6')))
 erkenner = cv2.FaceRecognizerSF.create('/modelle/sface.onnx', '')
 galerie = {}   # name -> Matrix der Merkmale
 
 
+def aufhellen(bild):
+    """Dunkle Bilder (Gang, Dämmerung) mit CLAHE auf der Helligkeit aufhellen."""
+    if cv2.cvtColor(bild, cv2.COLOR_BGR2GRAY).mean() >= 100:
+        return bild
+    l, a, b = cv2.split(cv2.cvtColor(bild, cv2.COLOR_BGR2LAB))
+    l = cv2.createCLAHE(3.0, (8, 8)).apply(l)
+    return cv2.cvtColor(cv2.merge((l, a, b)), cv2.COLOR_LAB2BGR)
+
+
 def gesichter_finden(bild):
+    bild = aufhellen(bild)
     h, w = bild.shape[:2]
     if max(h, w) > 1280:
         f = 1280 / max(h, w)
