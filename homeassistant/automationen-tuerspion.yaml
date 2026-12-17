@@ -1,0 +1,29 @@
+# Unten an der Haustür wird geklingelt (z. B. ein ESP32, der den Klingelton erkennt).
+# Wohnung oben, Klingel unten: der Besucher braucht noch eine Weile (Lift). Darum: 5 Minuten lang
+# auf ein neues Bewegungsbild des Türspions warten (Cloud alle 10 s abfragen), dann erkennen.
+- id: tuerspion_wer_ist_da_nach_klingeln
+  alias: 'Türspion: Wer ist da (nach Klingeln)'
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.DEINE_KLINGEL
+      from: 'off'
+      to: 'on'
+  variables:
+    vorher: "{{ states('image.DEIN_TUERSPION_letztes_bewegungsbild') }}"
+  actions:
+    - repeat:
+        sequence:
+          - delay: '00:00:10'
+          - action: homeassistant.update_entity
+            target:
+              entity_id: image.DEIN_TUERSPION_letztes_bewegungsbild
+            continue_on_error: true
+        until:
+          - condition: template
+            value_template: >-
+              {{ states('image.DEIN_TUERSPION_letztes_bewegungsbild') not in [vorher, 'unavailable', 'unknown']
+                 or repeat.index >= 30 }}
+    - condition: template
+      value_template: "{{ states('image.DEIN_TUERSPION_letztes_bewegungsbild') not in [vorher, 'unavailable', 'unknown'] }}"
+    - action: script.tuerspion_wer_ist_da

@@ -1,0 +1,8 @@
+# Gesichtsbilder, Verlauf und Listen enthalten persönliche Daten – nie hochladen
+daten/
+galerie/
+verlauf/
+*.tsv
+*.jpg
+*.jpeg
+*.png

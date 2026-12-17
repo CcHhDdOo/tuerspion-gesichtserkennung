@@ -1,0 +1,11 @@
+# In configuration.yaml ergänzen:
+automation tuerspion: !include automationen-tuerspion.yaml
+script tuerspion: !include scripts-tuerspion.yaml
+
+rest_command:
+  gesichter_erkennen:
+    url: http://ERKENNUNGS-RECHNER:8097/erkennen
+    method: POST
+    content_type: application/json
+    payload: '{"url": "{{ url }}"}'
+    timeout: 30

@@ -1,0 +1,51 @@
+# Holt das letzte Bewegungsbild des EZVIZ-Türspions, lässt es am Pi (ERKENNUNGS-RECHNER:8097,
+# Container "gesichter", Personen aus Immich) erkennen und meldet das Ergebnis
+# per Handy (mit Bild) und – 7 bis 22 Uhr – per Ansage auf beiden Echos.
+# Sobald HA ein Livebild für den DP2C kann, statt des Bewegungsbilds die Kamera nehmen (siehe quelle).
+tuerspion_wer_ist_da:
+  alias: 'Türspion: Wer ist da?'
+  icon: mdi:face-recognition
+  mode: single
+  fields:
+    ansage:
+      name: Ansage auf den Echos
+      default: true
+      selector: {boolean: {}}
+  sequence:
+    - variables:
+        quelle: image.DEIN_TUERSPION_letztes_bewegungsbild
+        bild: "{{ state_attr(quelle, 'entity_picture') }}"
+    - condition: template
+      value_template: "{{ bild not in [none, ''] }}"
+    - action: rest_command.gesichter_erkennen
+      data:
+        url: "http://HA-ADRESSE:8123{{ bild }}"
+      response_variable: antwort
+      continue_on_error: true
+    - variables:
+        e: "{{ antwort.content if antwort is defined and antwort.status == 200 else {'text': 'Erkennung nicht erreichbar', 'gesichter': 0, 'bekannte': []} }}"
+        satz: >-
+          {% if e.gesichter == 0 %}Jemand ist vor der Tür, aber ich sehe kein Gesicht.
+          {% elif e.bekannte | count > 0 %}{{ e.text }} {{ 'steht' if e.gesichter == 1 else 'stehen' }} vor der Tür.
+          {% else %}Eine unbekannte Person steht vor der Tür.{% endif %}
+    - action: notify.mobile_app_DEIN_HANDY
+      data:
+        title: Türspion
+        message: "{{ satz }}"
+        data:
+          image: "{{ bild }}"
+          tag: tuerspion
+          clickAction: /dashboard-zuhause/tuerklingel
+      continue_on_error: true
+    - if: "{{ ansage and 7 <= now().hour < 22 }}"
+      then:
+        - action: tts.speak
+          target:
+            entity_id: tts.piper
+          data:
+            media_player_entity_id:
+              - media_player.LAUTSPRECHER_1
+              - media_player.LAUTSPRECHER_2
+            message: "{{ satz }}"
+            language: de
+          continue_on_error: true
