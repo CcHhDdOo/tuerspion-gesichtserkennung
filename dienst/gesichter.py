@@ -4,6 +4,7 @@ GET  /gesund                      -> ok
 POST /erkennen  {"url": "..."}    -> {"gesichter": n, "personen": [{"name", "wert"}], "text": "..."}
 POST /neu_lernen                  -> Galerie neu einlesen
 POST /lernen?name=Vor_Nach (Bild) -> größtes Gesicht als Lernbild dieser Person ablegen
+GET  /verlauf, /zuordnen/<stamm>  -> Bilderseite; Gesichter per Formular einer Person zuordnen (auch neue Namen)
 Galerie: /daten/galerie/<Name_mit_Unterstrich>/*.jpg
 Jedes Bild wird mit Ergebnis in /daten/verlauf/ abgelegt (die letzten 200), zum Nachlernen.
 """
@@ -155,7 +156,7 @@ def verlauf_seite(anzahl=40):
         else:
             text, farbe = ', '.join(n if n != 'Unbekannt' else '?' for n in namen), '#2e9d4a'
         zeit = f"{tage[t.tm_wday]} {time.strftime('%d.%m. %H:%M', t)}"
-        teile.append(f'<a href="/bild/{stamm}.jpg" target="_blank"><figure><img loading="lazy" src="/bild/{stamm}.jpg">'
+        teile.append(f'<a href="/zuordnen/{stamm}"><figure><img loading="lazy" src="/bild/{stamm}.jpg">'
                      f'<figcaption><b style="color:{farbe}">{html.escape(text)}</b><br>{zeit}</figcaption></figure></a>')
     return ('<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
             '<meta http-equiv="refresh" content="60"><title>Türspion-Verlauf</title><style>'
@@ -166,10 +167,84 @@ def verlauf_seite(anzahl=40):
             + (''.join(teile) or 'Noch keine Bilder.') + '</div></body></html>')
 
 
+def gesichter_im_verlauf(stamm):
+    """Gesichter eines gespeicherten Verlaufsbilds (gleiche Reihenfolge wie bei der Erkennung)."""
+    bild = cv2.imread(os.path.join(VERLAUF, stamm + '.jpg'))
+    if bild is None:
+        return None, []
+    return gesichter_finden(bild)
+
+
+def zuordnen_seite(stamm, meldung=''):
+    import html
+    js = os.path.join(VERLAUF, stamm + '.json')
+    personen = json.load(open(js)) if os.path.exists(js) else []
+    _, g = gesichter_im_verlauf(stamm)
+    namen = sorted(galerie.keys())
+    optionen = ''.join(f'<option>{html.escape(n)}</option>' for n in namen)
+    karten = []
+    for i, _ in enumerate(g):
+        jetzt = personen[i]['name'] if i < len(personen) else 'Unbekannt'
+        karten.append(f"""<form method="post" action="/zuordnen/{stamm}" class="k">
+<img src="/ausschnitt/{stamm}/{i}.jpg"><div>Jetzt: <b>{html.escape(jetzt)}</b></div>
+<input type="hidden" name="gesicht" value="{i}">
+<select name="name"><option value="">– Person wählen –</option>{optionen}</select>
+<input name="neu" placeholder="oder neuer Name, z. B. Postbote">
+<button>Das ist …</button></form>""")
+    if not g:
+        karten.append('<p>Auf diesem Bild wurde kein Gesicht gefunden – zuordnen geht leider nicht.</p>')
+    return ('<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            '<title>Wer ist das?</title><style>body{margin:0;padding:8px;font:14px system-ui,sans-serif;color:#ddd;background:#111}'
+            'a{color:#6cf}img.gross{width:100%;border-radius:8px}.k{display:inline-flex;flex-direction:column;gap:6px;'
+            'width:170px;margin:6px 6px 0 0;padding:8px;background:#1c1c1c;border-radius:8px;vertical-align:top}'
+            '.k img{width:100%;border-radius:6px}select,input,button{font:inherit;padding:6px;border-radius:6px;border:1px solid #444;'
+            'background:#222;color:#ddd}button{background:#2e7d32;border:0;color:#fff}.m{color:#7c7;font-weight:bold}</style></head><body>'
+            f'<p><a href="/verlauf">← zurück zum Verlauf</a></p>'
+            + (f'<p class="m">{html.escape(meldung)}</p>' if meldung else '')
+            + f'<img class="gross" src="/bild/{stamm}.jpg">' + ''.join(karten) + '</body></html>')
+
+
+def zuordnen(stamm, idx, name):
+    """Gesicht idx des Verlaufsbilds als Person 'name' lernen und Verlauf berichtigen."""
+    import re
+    name = re.sub(r'\s+', ' ', name).strip()
+    if not name or len(name) > 60 or not re.fullmatch(r"[\w .'-]+", name):
+        return 'Ungültiger Name.'
+    bild, g = gesichter_im_verlauf(stamm)
+    if bild is None or idx >= len(g):
+        return 'Gesicht nicht gefunden.'
+    ordner = os.path.join(GALERIE, name.replace(' ', '_'))
+    os.makedirs(ordner, exist_ok=True)
+    v = merkmal(bild, g[idx]); v = v / np.linalg.norm(v)
+    with sperre:
+        if name not in galerie:
+            galerie[name] = v[None, :]
+            neu = True
+        else:
+            neu = False
+    if neu:
+        cv2.imwrite(os.path.join(ordner, 'tuer_' + time.strftime('%Y%m%d-%H%M%S') + f'-{int(time.time() * 1000) % 1000:03d}.jpg'), ausschnitt(bild, g[idx]))
+    else:
+        lernen(bild, g[idx], name, v)
+    js = os.path.join(VERLAUF, stamm + '.json')
+    personen = json.load(open(js)) if os.path.exists(js) else []
+    while len(personen) <= idx:
+        personen.append({'name': 'Unbekannt', 'wert': 0})
+    personen[idx]['name'] = name; personen[idx]['bestaetigt'] = True
+    json.dump(personen, open(js, 'w'), ensure_ascii=False)
+    print('Zugeordnet:', stamm, idx, name, flush=True)
+    return f'Gelernt: {name}' + (' (neue Person)' if neu else '')
+
+
 class Handler(BaseHTTPRequestHandler):
     def antwort(self, code, obj):
         b = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code); self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+
+    def html(self, text):
+        b = text.encode()
+        self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
 
     def do_GET(self):
@@ -182,6 +257,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200); self.send_header('Content-Type', 'image/jpeg')
             self.send_header('Cache-Control', 'max-age=86400'); self.send_header('Content-Length', str(len(b)))
             self.end_headers(); return self.wfile.write(b)
+        if self.path.startswith('/zuordnen/'):
+            stamm = os.path.basename(self.path[10:].split('?')[0])
+            return self.html(zuordnen_seite(stamm))
+        if self.path.startswith('/ausschnitt/'):
+            teile = self.path[12:].split('/')
+            bild, g = gesichter_im_verlauf(os.path.basename(teile[0]))
+            i = int(teile[1].split('.')[0]) if len(teile) > 1 and teile[1].split('.')[0].isdigit() else -1
+            if bild is None or not 0 <= i < len(g):
+                return self.antwort(404, {'fehler': 'unbekannt'})
+            b = cv2.imencode('.jpg', ausschnitt(bild, g[i]))[1].tobytes()
+            self.send_response(200); self.send_header('Content-Type', 'image/jpeg')
+            self.send_header('Content-Length', str(len(b))); self.end_headers(); return self.wfile.write(b)
         if self.path.startswith('/verlauf'):
             b = verlauf_seite().encode()
             self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -196,6 +283,13 @@ class Handler(BaseHTTPRequestHandler):
             koerper = self.rfile.read(laenge) if laenge else b''
             if self.path == '/neu_lernen':
                 galerie_laden(); return self.antwort(200, {'ok': True})
+            if self.path.startswith('/zuordnen/'):
+                from urllib.parse import parse_qs
+                stamm = os.path.basename(self.path[10:].split('?')[0])
+                f = parse_qs(koerper.decode('utf-8'))
+                name = (f.get('neu', [''])[0] or f.get('name', [''])[0]).strip()
+                meldung = zuordnen(stamm, int(f.get('gesicht', ['0'])[0]), name)
+                return self.html(zuordnen_seite(stamm, meldung))
             if self.path.startswith('/lernen'):
                 # POST /lernen?name=Vorname_Nachname  (Bild roh): größtes Gesicht als Lernbild dieser Person
                 from urllib.parse import urlparse, parse_qs

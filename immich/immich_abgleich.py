@@ -68,7 +68,11 @@ def galerie_aus_immich():
         lauf('python3', os.path.join(HIER, 'ausschneiden.py'), os.path.join(tmp, 'liste.tsv'), os.path.join(tmp, 'galerie'))
         personen = os.listdir(os.path.join(tmp, 'galerie'))
         # nur die Immich-Bilder (00.jpg …) ersetzen, tuer_*.jpg am Pi behalten
-        lauf('rsync', '-a', '--delete', '--exclude', 'tuer_*', os.path.join(tmp, 'galerie') + '/', f'{PI}:{PI_GALERIE}')
+        # Ordner, die nur in HA vergebene Namen haben (nur tuer_*.jpg), bleiben stehen; rsync meldet das mit Code 23/24
+        r = subprocess.run(['rsync', '-a', '--delete', '--exclude', 'tuer_*', os.path.join(tmp, 'galerie') + '/', f'{PI}:{PI_GALERIE}'],
+                           capture_output=True)
+        if r.returncode not in (0, 23, 24):
+            raise RuntimeError(r.stderr.decode())
     urllib.request.urlopen(urllib.request.Request(DIENST + '/neu_lernen', method='POST'), timeout=300).read()
     return len(personen)
 
