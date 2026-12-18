@@ -86,7 +86,7 @@ def lernen(bild, gesicht, name, v):
     alt = sorted(glob.glob(os.path.join(ordner, 'tuer_*.jpg')))
     for d in alt[:max(0, len(alt) - LERN_MAX + 1)]:
         os.remove(d)
-    cv2.imwrite(os.path.join(ordner, 'tuer_' + time.strftime('%Y%m%d-%H%M%S') + '.jpg'), ausschnitt(bild, gesicht))
+    cv2.imwrite(os.path.join(ordner, 'tuer_' + time.strftime('%Y%m%d-%H%M%S') + f'-{int(time.time() * 1000) % 1000:03d}.jpg'), ausschnitt(bild, gesicht))
     with sperre:
         galerie[name] = np.vstack([galerie[name], v])
     return True
@@ -136,6 +136,36 @@ def erkennen(daten):
     return {'gesichter': len(personen), 'personen': personen, 'bekannte': bekannte, 'text': text}
 
 
+def verlauf_seite(anzahl=40):
+    """Einfache Seite: letzte Türspion-Bilder mit Zeit und Ergebnis (für ein HA-Webseiten-Element)."""
+    import html
+    tage = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
+    teile = []
+    for js in sorted(glob.glob(os.path.join(VERLAUF, '*.json')), reverse=True)[:anzahl]:
+        stamm = os.path.basename(js)[:-5]
+        try:
+            personen = json.load(open(js)); t = time.strptime(stamm, '%Y%m%d-%H%M%S')
+        except Exception:
+            continue
+        namen = [p['name'].split(' ')[0] for p in personen]
+        if not personen:
+            text, farbe = 'kein Gesicht', '#888'
+        elif all(n == 'Unbekannt' for n in namen):
+            text, farbe = 'unbekannt', '#d08700'
+        else:
+            text, farbe = ', '.join(n if n != 'Unbekannt' else '?' for n in namen), '#2e9d4a'
+        zeit = f"{tage[t.tm_wday]} {time.strftime('%d.%m. %H:%M', t)}"
+        teile.append(f'<a href="/bild/{stamm}.jpg" target="_blank"><figure><img loading="lazy" src="/bild/{stamm}.jpg">'
+                     f'<figcaption><b style="color:{farbe}">{html.escape(text)}</b><br>{zeit}</figcaption></figure></a>')
+    return ('<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            '<meta http-equiv="refresh" content="60"><title>Türspion-Verlauf</title><style>'
+            'body{margin:0;padding:6px;font:13px system-ui,sans-serif;background:transparent;color:#ccc}'
+            '.r{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}'
+            'figure{margin:0;background:#1c1c1c;border-radius:8px;overflow:hidden}img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover}'
+            'figcaption{padding:4px 6px}a{text-decoration:none;color:inherit}</style></head><body><div class="r">'
+            + (''.join(teile) or 'Noch keine Bilder.') + '</div></body></html>')
+
+
 class Handler(BaseHTTPRequestHandler):
     def antwort(self, code, obj):
         b = json.dumps(obj, ensure_ascii=False).encode()
@@ -143,6 +173,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
 
     def do_GET(self):
+        if self.path.startswith('/bild/'):
+            name = os.path.basename(self.path[6:].split('?')[0])
+            pfad = os.path.join(VERLAUF, name)
+            if not (name.endswith('.jpg') and os.path.isfile(pfad)):
+                return self.antwort(404, {'fehler': 'unbekannt'})
+            b = open(pfad, 'rb').read()
+            self.send_response(200); self.send_header('Content-Type', 'image/jpeg')
+            self.send_header('Cache-Control', 'max-age=86400'); self.send_header('Content-Length', str(len(b)))
+            self.end_headers(); return self.wfile.write(b)
+        if self.path.startswith('/verlauf'):
+            b = verlauf_seite().encode()
+            self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(b))); self.end_headers(); return self.wfile.write(b)
         if self.path == '/gesund':
             return self.antwort(200, {'ok': True, 'personen': {k: len(v) for k, v in galerie.items()}})
         self.antwort(404, {'fehler': 'unbekannt'})

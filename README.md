@@ -21,7 +21,7 @@ Klingel (z. B. ESP32)  →  HA-Automation  →  wartet auf neues Bild des Türsp
 
 | Ordner | Inhalt |
 |---|---|
-| `dienst/` | Erkennungsdienst (Docker): `GET /gesund`, `POST /erkennen` (Bild roh oder JSON `{"url": …}`), `POST /lernen?name=Vor_Nach` (Bild einer Person nachlernen), `POST /neu_lernen` |
+| `dienst/` | Erkennungsdienst (Docker): `GET /verlauf` (Bilderseite mit Zeit und Ergebnis, z. B. als Webseiten-Karte in HA), `GET /gesund`, `POST /erkennen` (Bild roh oder JSON `{"url": …}`), `POST /lernen?name=Vor_Nach` (Bild einer Person nachlernen), `POST /neu_lernen` |
 | `immich/` | SQL-Abfrage und Skript, die je Person bis zu 20 Gesichtsausschnitte aus Immich erzeugen |
 | `homeassistant/` | Skript, Automation und REST-Befehl als Vorlage (Platzhalter in GROSSBUCHSTABEN ersetzen) |
 
@@ -40,7 +40,8 @@ Klingel (z. B. ESP32)  →  HA-Automation  →  wartet auf neues Bild des Türsp
        build: ./dienst
        container_name: gesichter
        ports: ['8097:8097']
-       volumes: ['./daten:/daten']   # galerie/ nach daten/galerie/ kopieren
+       environment: {TZ: Europe/Vienna}
+       volumes: ['./daten:/daten', '/etc/localtime:/etc/localtime:ro']   # galerie/ nach daten/galerie/ kopieren
        mem_limit: 600m
        restart: unless-stopped
    ```
@@ -58,7 +59,11 @@ Klingel (z. B. ESP32)  →  HA-Automation  →  wartet auf neues Bild des Türsp
 4. **Home Assistant:** Dateien aus `homeassistant/` übernehmen, Platzhalter ersetzen,
    Konfiguration prüfen und HA neu starten.
 
+Die Handy-Meldung hat Knöpfe „EZVIZ-App“ (öffnet die App über `app://com.ezviz`, Android) und „Verlauf“.
+
 ## Grenzen
+
+- Türspione mit IR: dauerhafter Nachtmodus überbelichtet Gesichter bei Ganglicht – „Auto“ ist besser.
 
 - Akku-Türspione liefern kein Livebild an HA, nur das Bewegungsbild über die Cloud – mit einigen
   Sekunden Verzögerung, oft unscharf. Erkennung daher „meistens“, nicht „immer“.

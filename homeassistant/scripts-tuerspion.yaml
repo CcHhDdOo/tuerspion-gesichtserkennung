@@ -46,6 +46,13 @@ tuerspion_wer_ist_da:
           image: "{{ bild }}"
           tag: tuerspion
           clickAction: /dashboard-zuhause/tuerklingel
+          actions:
+            - action: URI
+              title: EZVIZ-App
+              uri: app://com.ezviz
+            - action: URI
+              title: Verlauf
+              uri: /dashboard-zuhause/tuerklingel
       continue_on_error: true
     - if: "{{ ansage and not (nur_bekannte | default(false)) and 7 <= now().hour < 22 }}"
       then:
