@@ -12,6 +12,11 @@
   variables:
     vorher: "{{ states('image.DEIN_TUERSPION_letztes_bewegungsbild') }}"
   actions:
+    # Steht schon jemand oben (Bild jünger als 2 Minuten, z. B. Haustür war offen)? Dann sofort vollständig melden.
+    - if: "{{ (now() - states.image.DEIN_TUERSPION_letztes_bewegungsbild.last_changed).total_seconds() < 120 }}"
+      then:
+        - action: script.tuerspion_wer_ist_da
+        - stop: Bild war schon aktuell
     - repeat:
         sequence:
           - delay: '00:00:10'

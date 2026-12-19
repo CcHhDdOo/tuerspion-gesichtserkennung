@@ -5,7 +5,8 @@
 tuerspion_wer_ist_da:
   alias: 'Türspion: Wer ist da?'
   icon: mdi:face-recognition
-  mode: single
+  mode: queued
+  max: 3
   fields:
     ansage:
       name: Ansage auf den Echos
@@ -19,6 +20,11 @@ tuerspion_wer_ist_da:
   sequence:
     - variables:
         quelle: image.DEIN_TUERSPION_letztes_bewegungsbild
+        # In den letzten 5 Minuten geklingelt? Dann immer vollständig melden (auch Unbekannte).
+        zuletzt_geklingelt: "{{ state_attr('automation.tuerspion_wer_ist_da_nach_klingeln', 'last_triggered') }}"
+        geklingelt: "{{ zuletzt_geklingelt is not none and (now() - zuletzt_geklingelt).total_seconds() < 300 }}"
+        nur_bekannte: "{{ (nur_bekannte | default(false)) and not geklingelt }}"
+        ansage: "{{ (ansage | default(true)) or geklingelt }}"
         bild: "{{ state_attr(quelle, 'entity_picture') }}"
     - condition: template
       value_template: "{{ bild not in [none, ''] }}"
