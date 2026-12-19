@@ -163,7 +163,8 @@ def verlauf_seite(anzahl=40):
             'body{margin:0;padding:6px;font:13px system-ui,sans-serif;background:transparent;color:#ccc}'
             '.r{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}'
             'figure{margin:0;background:#1c1c1c;border-radius:8px;overflow:hidden}img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover}'
-            'figcaption{padding:4px 6px}a{text-decoration:none;color:inherit}</style></head><body><div class="r">'
+            'figcaption{padding:4px 6px}a{text-decoration:none;color:inherit}.n{display:block;margin:0 0 6px;color:#6cf}</style></head><body>'
+            '<a class="n" href="/namen">Namen verwalten</a><div class="r">'
             + (''.join(teile) or 'Noch keine Bilder.') + '</div></body></html>')
 
 
@@ -199,7 +200,7 @@ def zuordnen_seite(stamm, meldung=''):
             'width:170px;margin:6px 6px 0 0;padding:8px;background:#1c1c1c;border-radius:8px;vertical-align:top}'
             '.k img{width:100%;border-radius:6px}select,input,button{font:inherit;padding:6px;border-radius:6px;border:1px solid #444;'
             'background:#222;color:#ddd}button{background:#2e7d32;border:0;color:#fff}.m{color:#7c7;font-weight:bold}</style></head><body>'
-            f'<p><a href="/verlauf">← zurück zum Verlauf</a></p>'
+            f'<p><a href="/verlauf">← zurück zum Verlauf</a> · <a href="/namen">Namen verwalten</a></p>'
             + (f'<p class="m">{html.escape(meldung)}</p>' if meldung else '')
             + f'<img class="gross" src="/bild/{stamm}.jpg">' + ''.join(karten) + '</body></html>')
 
@@ -236,6 +237,50 @@ def zuordnen(stamm, idx, name):
     return f'Gelernt: {name}' + (' (neue Person)' if neu else '')
 
 
+def namen_seite(meldung=''):
+    """Liste der Namen; selbst vergebene (nur Türspion-Lernbilder) lassen sich löschen."""
+    import html
+    zeilen = []
+    for ordner in sorted(glob.glob(os.path.join(GALERIE, '*'))):
+        name = os.path.basename(ordner).replace('_', ' ')
+        bilder = glob.glob(os.path.join(ordner, '*.jpg'))
+        aus_immich = any(not os.path.basename(b).startswith('tuer_') for b in bilder)
+        knopf = ('<small>aus Immich – dort umbenennen/löschen</small>' if aus_immich else
+                 f'<form method="post" action="/namen/loeschen" onsubmit="return confirm(\'Namen „{html.escape(name)}“ löschen? '
+                 f'Die Fotos im Verlauf bleiben, dort steht dann wieder „unbekannt“.\')">'
+                 f'<input type="hidden" name="name" value="{html.escape(name)}"><button>Namen löschen</button></form>')
+        zeilen.append(f'<tr><td>{html.escape(name)}</td><td>{len(bilder)}</td><td>{knopf}</td></tr>')
+    return ('<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            '<title>Namen</title><style>body{margin:0;padding:8px;font:14px system-ui,sans-serif;color:#ddd;background:#111}a{color:#6cf}'
+            'table{border-collapse:collapse;width:100%}td{padding:6px;border-bottom:1px solid #333}small{color:#888}'
+            'button{font:inherit;padding:4px 8px;border-radius:6px;border:0;background:#b3261e;color:#fff}.m{color:#7c7;font-weight:bold}</style></head><body>'
+            '<p><a href="/verlauf">← zurück zum Verlauf</a></p>' + (f'<p class="m">{html.escape(meldung)}</p>' if meldung else '')
+            + '<table><tr><td><b>Name</b></td><td><b>Lernbilder</b></td><td></td></tr>' + ''.join(zeilen) + '</table></body></html>')
+
+
+def name_loeschen(name):
+    """Selbst vergebenen Namen entfernen: Lernbilder dieser Person weg, Verlaufsfotos bleiben (wieder 'Unbekannt')."""
+    import shutil
+    ordner = os.path.join(GALERIE, name.replace(' ', '_'))
+    if not name or not os.path.isdir(ordner) or os.path.dirname(os.path.abspath(ordner)) != os.path.abspath(GALERIE):
+        return 'Name nicht gefunden.'
+    if any(not os.path.basename(b).startswith('tuer_') for b in glob.glob(os.path.join(ordner, '*.jpg'))):
+        return 'Dieser Name kommt aus Immich – bitte dort ändern.'
+    shutil.rmtree(ordner)
+    with sperre:
+        galerie.pop(name, None)
+    n = 0
+    for js in glob.glob(os.path.join(VERLAUF, '*.json')):
+        personen = json.load(open(js)); geaendert = False
+        for p in personen:
+            if p.get('name') == name:
+                p['name'] = 'Unbekannt'; p.pop('bestaetigt', None); geaendert = True
+        if geaendert:
+            json.dump(personen, open(js, 'w'), ensure_ascii=False); n += 1
+    print('Name gelöscht:', name, n, flush=True)
+    return f'„{name}“ gelöscht ({n} Verlaufsbild(er) wieder „unbekannt“).'
+
+
 class Handler(BaseHTTPRequestHandler):
     def antwort(self, code, obj):
         b = json.dumps(obj, ensure_ascii=False).encode()
@@ -260,6 +305,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith('/zuordnen/'):
             stamm = os.path.basename(self.path[10:].split('?')[0])
             return self.html(zuordnen_seite(stamm))
+        if self.path.startswith('/namen'):
+            return self.html(namen_seite())
         if self.path.startswith('/ausschnitt/'):
             teile = self.path[12:].split('/')
             bild, g = gesichter_im_verlauf(os.path.basename(teile[0]))
@@ -283,6 +330,10 @@ class Handler(BaseHTTPRequestHandler):
             koerper = self.rfile.read(laenge) if laenge else b''
             if self.path == '/neu_lernen':
                 galerie_laden(); return self.antwort(200, {'ok': True})
+            if self.path == '/namen/loeschen':
+                from urllib.parse import parse_qs
+                name = parse_qs(koerper.decode('utf-8')).get('name', [''])[0].strip()
+                return self.html(namen_seite(name_loeschen(name)))
             if self.path.startswith('/zuordnen/'):
                 from urllib.parse import parse_qs
                 stamm = os.path.basename(self.path[10:].split('?')[0])

@@ -21,7 +21,7 @@ Klingel (z. B. ESP32)  →  HA-Automation  →  wartet auf neues Bild des Türsp
 
 | Ordner | Inhalt |
 |---|---|
-| `dienst/` | Erkennungsdienst (Docker): `GET /verlauf` (Bilderseite mit Zeit und Ergebnis, z. B. als Webseiten-Karte in HA; Tippen auf ein Bild → jedes Gesicht einer Person zuordnen oder neuen Namen vergeben, wird sofort gelernt), `GET /gesund`, `POST /erkennen` (Bild roh oder JSON `{"url": …}`), `POST /lernen?name=Vor_Nach` (Bild einer Person nachlernen), `POST /neu_lernen` |
+| `dienst/` | Erkennungsdienst (Docker): `GET /verlauf` (Bilderseite mit Zeit und Ergebnis, z. B. als Webseiten-Karte in HA; Tippen auf ein Bild → jedes Gesicht einer Person zuordnen oder neuen Namen vergeben, wird sofort gelernt; `/namen` listet alle Namen, selbst vergebene lassen sich löschen – die Verlaufsfotos bleiben), `GET /gesund`, `POST /erkennen` (Bild roh oder JSON `{"url": …}`), `POST /lernen?name=Vor_Nach` (Bild einer Person nachlernen), `POST /neu_lernen` |
 | `immich/` | SQL-Abfrage und Skript, die je Person bis zu 20 Gesichtsausschnitte aus Immich erzeugen |
 | `homeassistant/` | Skript, Automation und REST-Befehl als Vorlage (Platzhalter in GROSSBUCHSTABEN ersetzen) |
 
